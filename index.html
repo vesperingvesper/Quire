@@ -217,6 +217,18 @@
   .build:disabled{opacity:.6;cursor:default}
   .build .bar{position:absolute;left:0;top:0;bottom:0;background:rgba(255,255,255,.16);width:0%;transition:width .1s}
   .build .txt{position:relative}
+  .dl-ready{
+    display:flex;align-items:center;gap:12px;margin-top:12px;
+    background:linear-gradient(180deg,#2e3a2a,#26301f);border:1px solid var(--sage);
+    border-radius:11px;padding:13px 16px;text-decoration:none;color:var(--bone);
+    transition:.15s;box-shadow:0 10px 22px -14px rgba(0,0,0,.7)
+  }
+  .dl-ready:hover{filter:brightness(1.08);transform:translateY(-1px)}
+  .dl-ready .ic{font-size:20px;flex:none}
+  .dl-ready .tt{font-family:"Fraunces",serif;font-weight:600;font-size:15.5px;line-height:1.2}
+  .dl-ready .tt b{display:block;font-family:"IBM Plex Mono",monospace;font-weight:400;font-size:11px;color:var(--sage);margin-top:3px;word-break:break-all}
+  .dl-alt{display:block;margin-top:8px;font-family:"IBM Plex Mono",monospace;font-size:11px;color:var(--text-dim);text-decoration:underline;text-underline-offset:3px}
+  .dl-alt:hover{color:var(--bone)}
   .note{color:var(--text-faint);font-size:12.5px;line-height:1.5;margin-top:12px}
   .note b{color:var(--sage)}
   .print-steps{margin-top:14px;border-top:1px solid var(--line-soft);padding-top:14px}
@@ -350,6 +362,11 @@
           <div class="stats" id="stats"></div>
 
           <button class="build" id="build"><span class="bar" id="buildbar"></span><span class="txt" id="buildtxt">Build the print file</span></button>
+          <a class="dl-ready hidden" id="dlready">
+            <span class="ic">⬇</span>
+            <span class="tt">Save your booklet<b></b></span>
+          </a>
+          <a class="dl-alt hidden" id="dlalt" target="_blank" rel="noopener">…or open it in a new tab (then use Share / Save)</a>
           <p class="note" id="buildnote">Pages get re-ordered so that when you print double-sided, fold, and stack, they read <b>1, 2, 3…</b> in your hand.</p>
 
           <details class="print-steps">
@@ -452,6 +469,10 @@
 
   $("#newfile").addEventListener("click",()=>{
     S.doc=null;S.cache.clear();
+    if(S.lastUrl){ URL.revokeObjectURL(S.lastUrl); S.lastUrl=null; }
+    $("#dlready").classList.add("hidden");
+    $("#dlalt").classList.add("hidden");
+    $("#buildtxt").textContent="Build the print file";
     $("#workspace").classList.add("hidden");
     $("#intro").classList.remove("hidden");
     fileInput.value="";
@@ -674,6 +695,8 @@
     S.building=true;
     const btn=$("#build"), bar=$("#buildbar"), txt=$("#buildtxt");
     btn.disabled=true;
+    $("#dlready").classList.add("hidden");
+    $("#dlalt").classList.add("hidden");
     const setP=(p,label)=>{ bar.style.width=(p*100).toFixed(0)+"%"; if(label) txt.textContent=label; };
 
     try{
@@ -747,12 +770,35 @@
       setP(1,"Saving…");
       const bytes=await out.save();
       const blob=new Blob([bytes],{type:"application/pdf"});
-      const url=URL.createObjectURL(blob);
-      const a=document.createElement("a");
       const base=S.name.replace(/\.pdf$/i,"");
-      a.href=url; a.download=base+" — booklet.pdf"; a.click();
-      setTimeout(()=>URL.revokeObjectURL(url),4000);
-      txt.textContent="Downloaded ✓  ·  build again";
+      const fname=base+" - booklet.pdf";
+
+      // keep the blob URL alive so the manual link keeps working
+      if(S.lastUrl) URL.revokeObjectURL(S.lastUrl);
+      S.lastUrl=URL.createObjectURL(blob);
+
+      // 1) attempt automatic download — anchor must be in the DOM
+      //    for Firefox/Safari to honour the click
+      try{
+        const a=document.createElement("a");
+        a.href=S.lastUrl; a.download=fname; a.rel="noopener";
+        a.style.display="none";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }catch(e){ /* blocked in sandboxed contexts — fallback below */ }
+
+      // 2) always surface a real link the user can tap directly;
+      //    a genuine user gesture works even where scripted clicks are blocked
+      const dl=$("#dlready");
+      dl.href=S.lastUrl; dl.setAttribute("download",fname);
+      dl.querySelector("b").textContent=fname;
+      dl.classList.remove("hidden");
+      const alt=$("#dlalt");
+      alt.href=S.lastUrl;
+      alt.classList.remove("hidden");
+
+      txt.textContent="Rebuild print file";
     }catch(err){
       console.error(err);
       txt.textContent="Something went wrong — try a lower sharpness";
