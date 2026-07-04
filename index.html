@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Quire — turn a PDF into a book you can read and bind</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Spectral:wght@300;400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#1C1712; --press:#262019; --press2:#312A20; --raise:#3A3126;
+    --line:#463B2C; --line-soft:#3A3125;
+    --bone:#F3ECDB; --bone-dim:#E7DEC8; --bone-edge:#D8CDB2;
+    --text:#ECE3D0; --text-dim:#B4A98E; --text-faint:#8A7F66;
+    --thread:#A63A2C; --thread-hi:#C64A37; --thread-deep:#7E2B21;
+    --sage:#88997F; --gold:#CBA04F;
+    --r:14px; --rs:9px;
+    --shadow:0 24px 60px -24px rgba(0,0,0,.7);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{
+    background:
+      radial-gradient(120% 90% at 50% -10%, #2a2318 0%, var(--ink) 55%),
+      var(--ink);
+    color:var(--text);
+    font-family:"Spectral",Georgia,"Times New Roman",serif;
+    font-weight:400; -webkit-font-smoothing:antialiased;
+    display:flex; flex-direction:column; min-height:100%;
+  }
+  button{font-family:inherit;cursor:pointer}
+  ::selection{background:var(--thread);color:var(--bone)}
+
+  /* ---------- header ---------- */
+  header{
+    display:flex; align-items:baseline; gap:18px; flex-wrap:wrap;
+    padding:20px clamp(16px,4vw,42px) 14px;
+    border-bottom:1px solid var(--line-soft);
+  }
+  .wordmark{display:flex;align-items:center;gap:12px}
+  .mark{
+    width:30px;height:34px;flex:none;position:relative;
+    filter:drop-shadow(0 3px 4px rgba(0,0,0,.4));
+  }
+  .brand{
+    font-family:"Fraunces",serif; font-weight:600; font-size:30px;
+    letter-spacing:.01em; line-height:1; color:var(--bone);
+  }
+  .brand em{font-style:italic;color:var(--thread-hi)}
+  .tag{
+    font-size:14.5px; color:var(--text-dim); font-weight:300;
+    max-width:44ch; line-height:1.35;
+  }
+  .tag b{color:var(--bone-dim);font-weight:500}
+  .kick{
+    margin-left:auto; font-family:"IBM Plex Mono",monospace; font-size:11px;
+    letter-spacing:.14em; text-transform:uppercase; color:var(--text-faint);
+    align-self:center;
+  }
+
+  main{flex:1; padding:clamp(14px,3vw,30px) clamp(14px,4vw,42px) 60px; width:100%; max-width:1400px; margin:0 auto}
+
+  /* ---------- dropzone ---------- */
+  .intro{max-width:720px;margin:min(7vh,70px) auto 0;text-align:center}
+  .intro h1{
+    font-family:"Fraunces",serif; font-weight:500; color:var(--bone);
+    font-size:clamp(30px,5.4vw,52px); line-height:1.04; margin:0 0 16px;
+    letter-spacing:-.01em;
+  }
+  .intro h1 em{font-style:italic;color:var(--gold)}
+  .intro p{color:var(--text-dim);font-size:17px;line-height:1.55;margin:0 auto 30px;max-width:52ch;font-weight:300}
+  .drop{
+    position:relative; border:1.5px dashed var(--line);
+    border-radius:var(--r); background:linear-gradient(180deg,var(--press) 0%,#221c15 100%);
+    padding:44px 28px; transition:.18s border-color,.18s background,.18s transform;
+  }
+  .drop.drag{border-color:var(--thread-hi);background:linear-gradient(180deg,#2c2318,#241d15);transform:translateY(-2px)}
+  .drop .fold{
+    width:64px;height:64px;margin:0 auto 18px;display:block;opacity:.9;
+  }
+  .drop .cta{
+    font-family:"Fraunces",serif;font-size:21px;color:var(--bone);font-weight:500;
+  }
+  .drop .cta u{text-decoration-color:var(--thread-hi);text-underline-offset:4px;cursor:pointer}
+  .drop .sub{color:var(--text-faint);font-size:13.5px;margin-top:8px;font-family:"IBM Plex Mono",monospace;letter-spacing:.02em}
+  .intro .foot{margin-top:22px;color:var(--text-faint);font-size:13px;line-height:1.5}
+  .intro .foot span{color:var(--sage)}
+
+  /* ---------- workspace ---------- */
+  .work{display:grid;grid-template-columns:1.55fr .95fr;gap:26px;align-items:start}
+  @media(max-width:1040px){
+    .work{grid-template-columns:1fr;gap:18px}
+    .seg{display:flex}
+    .panel[data-view="read"]{display:var(--show-read,block)}
+    .panel[data-view="bind"]{display:var(--show-bind,none)}
+  }
+  .seg{display:none;gap:6px;background:var(--press);border:1px solid var(--line-soft);
+    border-radius:var(--rs);padding:5px;margin-bottom:4px}
+  .seg button{
+    flex:1;border:0;background:transparent;color:var(--text-dim);
+    font-family:"IBM Plex Mono",monospace;font-size:12px;letter-spacing:.12em;
+    text-transform:uppercase;padding:9px;border-radius:6px
+  }
+  .seg button[aria-selected="true"]{background:var(--raise);color:var(--bone)}
+
+  .panel{background:var(--press);border:1px solid var(--line-soft);border-radius:var(--r);box-shadow:var(--shadow)}
+  .panel h2{
+    font-family:"IBM Plex Mono",monospace;font-size:11.5px;letter-spacing:.16em;
+    text-transform:uppercase;color:var(--text-faint);margin:0;
+    padding:15px 18px;border-bottom:1px solid var(--line-soft);display:flex;align-items:center;gap:10px
+  }
+  .panel h2 .doc{color:var(--bone-dim);text-transform:none;letter-spacing:0;font-family:"Spectral";font-size:14px;font-weight:500}
+  .panel h2 .doc small{color:var(--text-faint);font-weight:400}
+
+  /* reader */
+  .reader-body{padding:18px}
+  .spread-wrap{
+    background:
+      radial-gradient(90% 70% at 50% 40%, #17130d 0%, #120f0a 100%);
+    border-radius:10px;padding:clamp(10px,2.4vw,26px);
+    display:flex;align-items:center;justify-content:center;min-height:340px;
+    border:1px solid #0f0c08;
+  }
+  .book{
+    position:relative;display:flex;gap:0;max-width:100%;
+    filter:drop-shadow(0 30px 40px rgba(0,0,0,.55));
+    transition:transform .28s ease, opacity .28s ease;
+  }
+  .book.turning{transform:scale(.985);opacity:.55}
+  .leaf{
+    background:var(--bone);position:relative;overflow:hidden;
+    display:flex;align-items:center;justify-content:center;
+  }
+  .leaf canvas{display:block;max-width:100%;height:auto}
+  .leaf.blank{background:linear-gradient(180deg,#efe8d6,#e9e1cd)}
+  .leaf.left{border-radius:5px 0 0 5px;box-shadow:inset -22px 0 34px -26px rgba(60,42,20,.55)}
+  .leaf.right{border-radius:0 5px 5px 0;box-shadow:inset 22px 0 34px -26px rgba(60,42,20,.55)}
+  .leaf.solo{border-radius:5px}
+  .spine{width:2px;background:linear-gradient(180deg,rgba(0,0,0,.28),rgba(0,0,0,.05),rgba(0,0,0,.28));flex:none}
+  .pageno{
+    position:absolute;bottom:7px;font-family:"IBM Plex Mono",monospace;font-size:10.5px;
+    color:#9a8c6d;letter-spacing:.05em;
+  }
+  .leaf.left .pageno{left:12px}.leaf.right .pageno{right:12px}
+
+  .rnav{display:flex;align-items:center;gap:14px;margin-top:16px;flex-wrap:wrap}
+  .rbtn{
+    width:44px;height:44px;border-radius:50%;border:1px solid var(--line);
+    background:var(--press2);color:var(--bone);font-size:18px;display:grid;place-items:center;
+    transition:.15s;flex:none
+  }
+  .rbtn:hover:not(:disabled){background:var(--raise);border-color:var(--thread)}
+  .rbtn:disabled{opacity:.3;cursor:default}
+  .rmeta{font-family:"IBM Plex Mono",monospace;font-size:12.5px;color:var(--text-dim);min-width:120px;text-align:center}
+  .rmeta b{color:var(--bone)}
+  .slider{flex:1;min-width:140px;accent-color:var(--thread);height:4px}
+  .rtoggles{display:flex;gap:8px;margin-left:auto}
+  .chip{
+    border:1px solid var(--line);background:transparent;color:var(--text-dim);
+    font-family:"IBM Plex Mono",monospace;font-size:11px;letter-spacing:.05em;
+    padding:8px 12px;border-radius:20px;transition:.15s
+  }
+  .chip[aria-pressed="true"]{background:var(--raise);color:var(--bone);border-color:var(--thread)}
+
+  /* bindery */
+  .bind-body{padding:18px}
+  .fieldset{margin-bottom:18px}
+  .flabel{
+    font-family:"IBM Plex Mono",monospace;font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;
+    color:var(--text-faint);margin-bottom:9px;display:flex;justify-content:space-between;align-items:baseline
+  }
+  .flabel .hint{text-transform:none;letter-spacing:0;font-family:"Spectral";color:var(--text-faint);font-size:12px;font-weight:300}
+  .opts{display:flex;flex-wrap:wrap;gap:7px}
+  .opt{
+    border:1px solid var(--line);background:var(--press2);color:var(--text-dim);
+    padding:9px 13px;border-radius:8px;font-size:14px;font-family:"Spectral";transition:.14s;line-height:1
+  }
+  .opt small{font-family:"IBM Plex Mono",monospace;font-size:10px;color:var(--text-faint);display:block;margin-top:3px;letter-spacing:.02em}
+  .opt[aria-pressed="true"]{background:var(--raise);border-color:var(--thread);color:var(--bone)}
+  .opt[aria-pressed="true"] small{color:var(--gold)}
+  .opt:hover:not([aria-pressed="true"]){border-color:var(--text-faint)}
+
+  .sliderrow{display:flex;align-items:center;gap:12px}
+  .sliderrow input[type=range]{flex:1;accent-color:var(--thread)}
+  .sliderrow .val{font-family:"IBM Plex Mono",monospace;font-size:12px;color:var(--bone-dim);min-width:46px;text-align:right}
+
+  /* imposition preview — the signature element */
+  .impose{
+    background:var(--press2);border:1px solid var(--line-soft);border-radius:10px;
+    padding:16px;margin-bottom:18px
+  }
+  .impose .cap{font-family:"IBM Plex Mono",monospace;font-size:10.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--text-faint);margin-bottom:12px}
+  .sheets{display:flex;gap:14px;justify-content:center;flex-wrap:wrap}
+  .sheet-fig{text-align:center}
+  .sheet-fig .lab{font-family:"IBM Plex Mono",monospace;font-size:9.5px;color:var(--text-faint);letter-spacing:.08em;margin-top:6px}
+  .sheet{
+    width:118px;height:83px;background:var(--bone);border-radius:3px;position:relative;
+    display:flex;box-shadow:0 6px 14px -6px rgba(0,0,0,.6)
+  }
+  .sheet .half{flex:1;display:grid;place-items:center;color:#5b4a2c;font-family:"IBM Plex Mono",monospace;font-size:16px;font-weight:500}
+  .sheet .fold{position:absolute;left:50%;top:6%;bottom:6%;width:0;border-left:1px dashed #b9a878;transform:translateX(-.5px)}
+  .sheet .blankp{color:#c9bda0;font-size:11px}
+  .stats{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line-soft);border-radius:9px;overflow:hidden;margin-bottom:18px}
+  .stat{background:var(--press2);padding:12px 14px}
+  .stat .k{font-family:"IBM Plex Mono",monospace;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--text-faint)}
+  .stat .v{font-family:"Fraunces",serif;font-size:22px;color:var(--bone);margin-top:2px;line-height:1}
+  .stat .v small{font-size:12px;color:var(--text-dim);font-family:"IBM Plex Mono";font-weight:400}
+
+  .build{
+    width:100%;border:0;border-radius:11px;padding:16px;margin-top:4px;
+    background:linear-gradient(180deg,var(--thread-hi),var(--thread));
+    color:#fff;font-family:"Fraunces",serif;font-weight:600;font-size:17px;letter-spacing:.01em;
+    box-shadow:0 12px 26px -12px var(--thread-deep);transition:.15s;position:relative;overflow:hidden
+  }
+  .build:hover:not(:disabled){filter:brightness(1.06);transform:translateY(-1px)}
+  .build:disabled{opacity:.6;cursor:default}
+  .build .bar{position:absolute;left:0;top:0;bottom:0;background:rgba(255,255,255,.16);width:0%;transition:width .1s}
+  .build .txt{position:relative}
+  .note{color:var(--text-faint);font-size:12.5px;line-height:1.5;margin-top:12px}
+  .note b{color:var(--sage)}
+  .print-steps{margin-top:14px;border-top:1px solid var(--line-soft);padding-top:14px}
+  .print-steps summary{font-family:"IBM Plex Mono",monospace;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--text-dim);cursor:pointer}
+  .print-steps ol{margin:12px 0 0;padding-left:20px;color:var(--text-dim);font-size:13.5px;line-height:1.65}
+  .print-steps b{color:var(--bone-dim)}
+
+  .newfile{
+    background:transparent;border:1px solid var(--line);color:var(--text-dim);
+    font-family:"IBM Plex Mono",monospace;font-size:11px;letter-spacing:.08em;
+    padding:7px 12px;border-radius:7px;transition:.14s
+  }
+  .newfile:hover{border-color:var(--thread);color:var(--bone)}
+  .loading{display:flex;align-items:center;gap:12px;color:var(--text-dim);font-size:14px;padding:40px;justify-content:center}
+  .spin{width:18px;height:18px;border:2px solid var(--line);border-top-color:var(--thread-hi);border-radius:50%;animation:sp .8s linear infinite}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  .hidden{display:none!important}
+  @media (prefers-reduced-motion: reduce){.book{transition:none}*{scroll-behavior:auto}}
+  footer{padding:18px 42px;color:var(--text-faint);font-size:12px;border-top:1px solid var(--line-soft);text-align:center;font-family:"IBM Plex Mono",monospace;letter-spacing:.04em}
+</style>
+</head>
+<body>
+<header>
+  <div class="wordmark">
+    <svg class="mark" viewBox="0 0 30 34" fill="none" aria-hidden="true">
+      <path d="M15 2 C11 4 5 5 2 5 V27 C5 27 11 28 15 30 Z" fill="#A63A2C"/>
+      <path d="M15 2 C19 4 25 5 28 5 V27 C25 27 19 28 15 30 Z" fill="#CBA04F"/>
+      <path d="M15 2 V30" stroke="#1C1712" stroke-width="1.4"/>
+      <path d="M6 10 H12 M6 14 H12 M6 18 H11" stroke="#F3ECDB" stroke-width="1" opacity=".65"/>
+      <path d="M18 10 H24 M18 14 H24 M18 18 H23" stroke="#1C1712" stroke-width="1" opacity=".5"/>
+    </svg>
+    <span class="brand">Qu<em>i</em>re</span>
+  </div>
+  <p class="tag">Read a PDF like a book — then fold and bind it. <b>A quire is a gathering of folded sheets;</b> this makes yours.</p>
+  <span class="kick">runs in your browser · nothing uploaded</span>
+</header>
+
+<main>
+  <!-- INTRO / DROP -->
+  <section id="intro" class="intro">
+    <h1>Turn a PDF into a book you can <em>hold</em>.</h1>
+    <p>Drop in any PDF. Read it as a proper two-page spread, then export a print-ready file with the pages re-ordered onto folding sheets — ready to print double-sided, fold, and bind.</p>
+    <div class="drop" id="drop">
+      <svg class="fold" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+        <path d="M32 8 C24 12 12 14 6 14 V50 C12 50 24 52 32 56 Z" fill="#312A20" stroke="#463B2C" stroke-width="1.5"/>
+        <path d="M32 8 C40 12 52 14 58 14 V50 C52 50 40 52 32 56 Z" fill="#3A3126" stroke="#463B2C" stroke-width="1.5"/>
+        <path d="M32 8 V56" stroke="#A63A2C" stroke-width="1.5" stroke-dasharray="3 3"/>
+        <path d="M13 22 H26 M13 28 H26 M13 34 H23" stroke="#8A7F66" stroke-width="1.4"/>
+        <path d="M38 22 H51 M38 28 H51 M38 34 H48" stroke="#8A7F66" stroke-width="1.4"/>
+      </svg>
+      <div class="cta">Drop a PDF here, or <u id="browse">choose a file</u></div>
+      <div class="sub">everything happens on this device — your file never leaves it</div>
+      <input type="file" id="file" accept="application/pdf,.pdf" hidden />
+    </div>
+    <p class="foot">Best for text and scanned books. Big books take a moment — the print file is built page by page, right here. <span>No account, no upload, no watermark.</span></p>
+  </section>
+
+  <!-- LOADING -->
+  <section id="loading" class="loading hidden"><span class="spin"></span> Opening your book…</section>
+
+  <!-- WORKSPACE -->
+  <section id="workspace" class="hidden">
+    <div class="seg" role="tablist" id="seg">
+      <button role="tab" data-seg="read" aria-selected="true">Read</button>
+      <button role="tab" data-seg="bind" aria-selected="false">Bind</button>
+    </div>
+    <div class="work">
+      <!-- READER -->
+      <div class="panel" data-view="read">
+        <h2>
+          <span>Reader</span>
+          <span class="doc" id="docname">document.pdf <small id="docpages"></small></span>
+          <button class="newfile" id="newfile" style="margin-left:auto">↻ new file</button>
+        </h2>
+        <div class="reader-body">
+          <div class="spread-wrap">
+            <div class="book" id="book"></div>
+          </div>
+          <div class="rnav">
+            <button class="rbtn" id="prev" aria-label="Previous page">‹</button>
+            <div class="rmeta" id="rmeta">— / —</div>
+            <button class="rbtn" id="next" aria-label="Next page">›</button>
+            <input type="range" class="slider" id="slider" min="0" max="0" value="0" aria-label="Jump to spread"/>
+            <div class="rtoggles">
+              <button class="chip" id="coverchip" aria-pressed="true">cover first</button>
+              <button class="chip" id="fschip" aria-pressed="false">fullscreen</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- BINDERY -->
+      <div class="panel" data-view="bind">
+        <h2><span>Bindery</span><span class="doc">print &amp; fold setup</span></h2>
+        <div class="bind-body">
+          <div class="fieldset">
+            <div class="flabel">Paper you'll print on <span class="hint">the sheet is used sideways &amp; folded in half</span></div>
+            <div class="opts" id="paperopts"></div>
+          </div>
+
+          <div class="fieldset">
+            <div class="flabel">Binding style <span class="hint">how many pages per folded gathering</span></div>
+            <div class="opts" id="sigopts"></div>
+          </div>
+
+          <div class="fieldset">
+            <div class="flabel">Print sharpness <span class="hint">higher = crisper text, larger file</span></div>
+            <div class="opts" id="dpiopts"></div>
+          </div>
+
+          <div class="fieldset">
+            <div class="flabel">Inner margin (gutter) <span class="hint">keeps text clear of the fold/glue</span></div>
+            <div class="sliderrow">
+              <input type="range" id="gutter" min="0" max="20" step="1" value="6"/>
+              <span class="val" id="gutterval">6 mm</span>
+            </div>
+          </div>
+
+          <div class="fieldset">
+            <div class="flabel">Extras</div>
+            <div class="opts">
+              <button class="opt" id="foldguide" aria-pressed="true">Fold line guide</button>
+            </div>
+          </div>
+
+          <div class="impose">
+            <div class="cap">Imposition · sheet 1</div>
+            <div class="sheets" id="sheetpreview"></div>
+          </div>
+
+          <div class="stats" id="stats"></div>
+
+          <button class="build" id="build"><span class="bar" id="buildbar"></span><span class="txt" id="buildtxt">Build the print file</span></button>
+          <p class="note" id="buildnote">Pages get re-ordered so that when you print double-sided, fold, and stack, they read <b>1, 2, 3…</b> in your hand.</p>
+
+          <details class="print-steps">
+            <summary>How to print &amp; bind</summary>
+            <ol>
+              <li>Open the downloaded PDF and print it <b>double-sided</b>. Set flip to <b>“short edge”</b> (the sheets are landscape). If the backs come out upside-down, switch to long edge.</li>
+              <li>For a <b>single booklet</b>: fold the whole stack in half together and staple along the spine (saddle-stitch).</li>
+              <li>For <b>signatures</b>: fold each gathering separately, stack them in order, then glue or sew the folded spines — that's a real bound book.</li>
+              <li>Trim the outer edge flush once bound, if you like a clean block.</li>
+            </ol>
+          </details>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>Quire · a single HTML file · PDF rendering by pdf.js, imposition by pdf-lib</footer>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script>
+(function(){
+  "use strict";
+  const $ = s => document.querySelector(s);
+  const MM = 2.834645669; // mm -> pt
+
+  // configure pdf.js worker
+  if (window.pdfjsLib) {
+    pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+  }
+
+  // ---- paper defs (portrait points [w,h]) ----
+  const PAPERS = {
+    match:  {label:"Keep size", note:"2× page", dims:null},
+    a4:     {label:"A4",        note:"→ A5 book", dims:[595.28,841.89]},
+    a5:     {label:"A5",        note:"→ A6 book", dims:[419.53,595.28]},
+    a3:     {label:"A3",        note:"→ A4 book", dims:[841.89,1190.55]},
+    letter: {label:"Letter",    note:"→ ½ Letter", dims:[612,792]},
+    legal:  {label:"Legal",     note:"→ ½ Legal", dims:[612,1008]},
+    tabloid:{label:"Tabloid",   note:"→ Letter",  dims:[792,1224]},
+  };
+  const SIGS = [
+    {v:0,  label:"Single booklet", note:"one fold"},
+    {v:8,  label:"8-page",  note:"2 sheets"},
+    {v:16, label:"16-page", note:"4 sheets"},
+    {v:24, label:"24-page", note:"6 sheets"},
+    {v:32, label:"32-page", note:"8 sheets"},
+  ];
+  const DPIS = [
+    {v:110, label:"Draft",    note:"110 dpi"},
+    {v:150, label:"Standard", note:"150 dpi"},
+    {v:220, label:"Sharp",    note:"220 dpi"},
+  ];
+
+  // ---- state ----
+  const S = {
+    doc:null, name:"document.pdf", n:0,
+    spreads:[], spread:0, coverFirst:true,
+    cache:new Map(),
+    paper:"a4", sig:8, dpi:150, gutter:6, foldguide:true,
+    building:false
+  };
+
+  // ================= file intake =================
+  const drop=$("#drop"), fileInput=$("#file");
+  $("#browse").addEventListener("click",()=>fileInput.click());
+  drop.addEventListener("click",e=>{ if(e.target.id!=="browse") fileInput.click(); });
+  ["dragenter","dragover"].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add("drag");}));
+  ["dragleave","drop"].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove("drag");}));
+  drop.addEventListener("drop",e=>{ const f=e.dataTransfer.files[0]; if(f) openFile(f); });
+  fileInput.addEventListener("change",e=>{ const f=e.target.files[0]; if(f) openFile(f); });
+
+  async function openFile(file){
+    if(!/\.pdf$/i.test(file.name) && file.type!=="application/pdf"){ alert("Please choose a PDF file."); return; }
+    S.name=file.name;
+    $("#intro").classList.add("hidden");
+    $("#loading").classList.remove("hidden");
+    try{
+      const buf=await file.arrayBuffer();
+      S.buf=buf.slice(0); // keep a copy for rendering
+      const task=pdfjsLib.getDocument({data:buf});
+      S.doc=await task.promise;
+      S.n=S.doc.numPages;
+      S.cache.clear();
+      buildSpreads();
+      S.spread=0;
+      $("#loading").classList.add("hidden");
+      $("#workspace").classList.remove("hidden");
+      $("#docname").firstChild.textContent = file.name+" ";
+      $("#docpages").textContent="· "+S.n+" pages";
+      buildControls();
+      renderReader();
+      updateBindery();
+    }catch(err){
+      console.error(err);
+      $("#loading").innerHTML='Could not open that PDF. It may be corrupted or password-protected.';
+    }
+  }
+
+  $("#newfile").addEventListener("click",()=>{
+    S.doc=null;S.cache.clear();
+    $("#workspace").classList.add("hidden");
+    $("#intro").classList.remove("hidden");
+    fileInput.value="";
+  });
+
+  // ================= reader =================
+  function buildSpreads(){
+    const sp=[];
+    if(S.coverFirst){
+      sp.push([null,0]);
+      let i=1;
+      while(i<S.n){ sp.push([i, (i+1<S.n)?i+1:null]); i+=2; }
+    }else{
+      let i=0;
+      while(i<S.n){ sp.push([i, (i+1<S.n)?i+1:null]); i+=2; }
+    }
+    S.spreads=sp;
+    S.spread=Math.min(S.spread, sp.length-1);
+    const sl=$("#slider"); sl.max=sp.length-1; sl.value=S.spread;
+  }
+
+  async function renderPage(idx, targetH){
+    const key=idx+"@"+targetH;
+    if(S.cache.has(key)) return S.cache.get(key);
+    const page=await S.doc.getPage(idx+1);
+    const base=page.getViewport({scale:1});
+    const scale=(targetH/base.height)*(window.devicePixelRatio||1);
+    const vp=page.getViewport({scale});
+    const canvas=document.createElement("canvas");
+    canvas.width=Math.ceil(vp.width); canvas.height=Math.ceil(vp.height);
+    canvas.style.height=targetH+"px"; canvas.style.width=(vp.width/(window.devicePixelRatio||1))+"px";
+    await page.render({canvasContext:canvas.getContext("2d"),viewport:vp}).promise;
+    if(S.cache.size>12){ const k=S.cache.keys().next().value; S.cache.delete(k); }
+    S.cache.set(key,canvas);
+    return canvas;
+  }
+
+  async function renderReader(){
+    const book=$("#book");
+    const pair=S.spreads[S.spread]||[null,null];
+    // target height based on viewport
+    const wrap=$(".spread-wrap");
+    const avail=Math.min(wrap.clientWidth-40, 900);
+    const p0=await S.doc.getPage((pair.find(x=>x!==null)??0)+1);
+    const vp=p0.getViewport({scale:1});
+    const aspect=vp.width/vp.height;
+    const twoUp = pair[0]!==null && pair[1]!==null;
+    let targetH = Math.min(560, (wrap.clientHeight||520)-10);
+    // constrain by width
+    const perW = aspect*targetH;
+    const totalW = perW*(twoUp?2:1);
+    if(totalW>avail){ targetH = targetH*(avail/totalW); }
+    targetH=Math.max(180,Math.floor(targetH));
+
+    book.innerHTML="";
+    const mk=async(idx,cls)=>{
+      const leaf=document.createElement("div");
+      leaf.className="leaf "+cls;
+      if(idx===null){ leaf.classList.add("blank"); }
+      else{
+        const c=await renderPage(idx,targetH);
+        leaf.appendChild(c);
+        const no=document.createElement("div"); no.className="pageno"; no.textContent=idx+1; leaf.appendChild(no);
+      }
+      leaf.style.height=targetH+"px";
+      return leaf;
+    };
+    if(!twoUp){
+      const only = pair[0]!==null?pair[0]:pair[1];
+      book.appendChild(await mk(only,"solo"));
+    }else{
+      book.appendChild(await mk(pair[0],"left"));
+      const sp=document.createElement("div"); sp.className="spine"; sp.style.height=targetH+"px"; book.appendChild(sp);
+      book.appendChild(await mk(pair[1],"right"));
+    }
+    // meta
+    const shown=pair.filter(x=>x!==null).map(x=>x+1);
+    $("#rmeta").innerHTML = "<b>"+shown.join("–")+"</b> / "+S.n;
+    $("#slider").value=S.spread;
+    $("#prev").disabled=S.spread<=0;
+    $("#next").disabled=S.spread>=S.spreads.length-1;
+    // prefetch neighbours
+    [S.spread+1,S.spread-1].forEach(si=>{
+      const pr=S.spreads[si]; if(pr) pr.forEach(ix=>{ if(ix!==null) renderPage(ix,targetH); });
+    });
+  }
+
+  function turn(dir){
+    const t=S.spread+dir;
+    if(t<0||t>=S.spreads.length) return;
+    const book=$("#book"); book.classList.add("turning");
+    S.spread=t;
+    setTimeout(async()=>{ await renderReader(); book.classList.remove("turning"); },140);
+  }
+  $("#prev").addEventListener("click",()=>turn(-1));
+  $("#next").addEventListener("click",()=>turn(1));
+  $("#slider").addEventListener("input",e=>{ S.spread=+e.target.value; renderReader(); });
+  document.addEventListener("keydown",e=>{
+    if($("#workspace").classList.contains("hidden")) return;
+    if(e.key==="ArrowRight"||e.key===" "){ e.preventDefault(); turn(1);}
+    if(e.key==="ArrowLeft"){ e.preventDefault(); turn(-1);}
+  });
+  $("#coverchip").addEventListener("click",e=>{
+    S.coverFirst=!S.coverFirst;
+    e.currentTarget.setAttribute("aria-pressed",S.coverFirst);
+    buildSpreads(); renderReader();
+  });
+  $("#fschip").addEventListener("click",e=>{
+    const el=$(".panel[data-view='read']");
+    if(!document.fullscreenElement){ el.requestFullscreen&&el.requestFullscreen(); e.currentTarget.setAttribute("aria-pressed","true"); }
+    else{ document.exitFullscreen(); e.currentTarget.setAttribute("aria-pressed","false"); }
+  });
+  window.addEventListener("resize",()=>{ if(S.doc) renderReader(); });
+
+  // segmented (mobile)
+  $("#seg").addEventListener("click",e=>{
+    const b=e.target.closest("button[data-seg]"); if(!b) return;
+    document.querySelectorAll("#seg button").forEach(x=>x.setAttribute("aria-selected","false"));
+    b.setAttribute("aria-selected","true");
+    const v=b.dataset.seg;
+    document.documentElement.style.setProperty("--show-read", v==="read"?"block":"none");
+    document.documentElement.style.setProperty("--show-bind", v==="bind"?"block":"none");
+  });
+
+  // ================= bindery controls =================
+  function optButton(container, list, current, onPick, keyFn){
+    container.innerHTML="";
+    list.forEach(item=>{
+      const b=document.createElement("button");
+      b.className="opt";
+      const val = keyFn?keyFn(item):item.v;
+      b.setAttribute("aria-pressed", String(val===current));
+      b.innerHTML = item.label + (item.note?("<small>"+item.note+"</small>"):"");
+      b.addEventListener("click",()=>{
+        onPick(val);
+        [...container.children].forEach(c=>c.setAttribute("aria-pressed","false"));
+        b.setAttribute("aria-pressed","true");
+        updateBindery();
+      });
+      container.appendChild(b);
+    });
+  }
+  function buildControls(){
+    optButton($("#paperopts"), Object.entries(PAPERS).map(([k,v])=>({v:k,...v})), S.paper, v=>S.paper=v);
+    optButton($("#sigopts"), SIGS, S.sig, v=>S.sig=v);
+    optButton($("#dpiopts"), DPIS, S.dpi, v=>S.dpi=v);
+    $("#gutter").value=S.gutter;
+    $("#gutterval").textContent=S.gutter+" mm";
+    $("#gutter").oninput=e=>{ S.gutter=+e.target.value; $("#gutterval").textContent=S.gutter+" mm"; updateBindery(); };
+    $("#foldguide").onclick=e=>{ S.foldguide=!S.foldguide; e.currentTarget.setAttribute("aria-pressed",S.foldguide); };
+  }
+
+  // imposition planning (indices; -1 = blank)
+  function planSides(total, sigSize){
+    let pages=[]; for(let i=0;i<total;i++) pages.push(i);
+    while(pages.length%4!==0) pages.push(-1);
+    const N=pages.length;
+    const groups=[];
+    if(!sigSize||sigSize>=N){ groups.push(pages); }
+    else{ for(let i=0;i<N;i+=sigSize) groups.push(pages.slice(i,i+sigSize)); }
+    const sides=[];
+    groups.forEach((g,gi)=>{
+      let l=0,r=g.length-1;
+      while(l<r){
+        sides.push({sig:gi, slots:[g[r],g[l]]});      // front
+        sides.push({sig:gi, slots:[g[l+1],g[r-1]]});  // back
+        l+=2;r-=2;
+      }
+    });
+    return {sides, padded:N, blanks:N-total, groups:groups.length};
+  }
+
+  function updateBindery(){
+    const plan=planSides(S.n, S.sig);
+    // preview sheet 1
+    const pv=$("#sheetpreview"); pv.innerHTML="";
+    const first2=plan.sides.slice(0,2);
+    const faces=["front","back"];
+    first2.forEach((sd,i)=>{
+      const fig=document.createElement("div"); fig.className="sheet-fig";
+      const sh=document.createElement("div"); sh.className="sheet";
+      sd.slots.forEach(ix=>{
+        const h=document.createElement("div"); h.className="half";
+        if(ix===-1){ h.classList.add("blankp"); h.textContent="blank"; }
+        else h.textContent=ix+1;
+        sh.appendChild(h);
+      });
+      const fold=document.createElement("div"); fold.className="fold"; sh.appendChild(fold);
+      fig.appendChild(sh);
+      const lab=document.createElement("div"); lab.className="lab"; lab.textContent="sheet 1 · "+faces[i]; fig.appendChild(lab);
+      pv.appendChild(fig);
+    });
+    // stats
+    const sheets=plan.sides.length/2;
+    const sheetSize = sheetDims();
+    const sz = sheetSize.label;
+    $("#stats").innerHTML =
+      stat("Sheets to print", sheets, "double-sided") +
+      stat("Gatherings", plan.groups, S.sig?("of "+S.sig+"pp"):"one booklet") +
+      stat("Blanks added", plan.blanks, "at the end") +
+      stat("Sheet size", sz, "landscape");
+  }
+  function stat(k,v,sub){ return '<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+' <small>'+sub+'</small></div></div>'; }
+
+  function sheetDims(){
+    // returns {w,h} landscape in pt, plus label
+    if(S.paper==="match"){
+      return {match:true, label:"2× page"};
+    }
+    const d=PAPERS[S.paper].dims; // portrait [w,h]
+    // landscape sheet: width=h, height=w
+    return {w:d[1], h:d[0], label:PAPERS[S.paper].label};
+  }
+
+  // ================= build print file =================
+  $("#build").addEventListener("click", buildPrintFile);
+
+  async function buildPrintFile(){
+    if(S.building) return;
+    S.building=true;
+    const btn=$("#build"), bar=$("#buildbar"), txt=$("#buildtxt");
+    btn.disabled=true;
+    const setP=(p,label)=>{ bar.style.width=(p*100).toFixed(0)+"%"; if(label) txt.textContent=label; };
+
+    try{
+      const { PDFDocument } = PDFLib;
+      const out=await PDFDocument.create();
+      const plan=planSides(S.n, S.sig);
+
+      // determine page-slot dimensions & sheet size
+      // render pages at chosen dpi -> jpeg -> embed
+      const scale=S.dpi/72;
+      const gutterPt=S.gutter*MM;
+      const marginPt=8*MM;
+
+      // pre-measure first page for 'match' sheet size
+      let sheetW, sheetH;
+      const firstPage=await S.doc.getPage(1);
+      const fvp=firstPage.getViewport({scale:1});
+      if(S.paper==="match"){
+        sheetW = fvp.width*2 + gutterPt*2 + marginPt*2;
+        sheetH = fvp.height + marginPt*2;
+      }else{
+        const d=sheetDims(); sheetW=d.w; sheetH=d.h;
+      }
+      const half=sheetW/2;
+
+      // render + embed each page as image; cache embedded by index
+      const embeds=new Array(S.n);
+      const canvas=document.createElement("canvas");
+      const ctx=canvas.getContext("2d");
+      for(let i=0;i<S.n;i++){
+        const page=await S.doc.getPage(i+1);
+        const vp=page.getViewport({scale});
+        canvas.width=Math.ceil(vp.width); canvas.height=Math.ceil(vp.height);
+        ctx.fillStyle="#ffffff"; ctx.fillRect(0,0,canvas.width,canvas.height);
+        await page.render({canvasContext:ctx,viewport:vp}).promise;
+        const blob=await new Promise(res=>canvas.toBlob(res,"image/jpeg",0.9));
+        const bytes=new Uint8Array(await blob.arrayBuffer());
+        embeds[i]={img:await out.embedJpg(bytes), w:vp.width/scale, h:vp.height/scale};
+        setP((i+1)/S.n*0.8, "Rendering page "+(i+1)+"/"+S.n);
+        await new Promise(r=>setTimeout(r,0));
+      }
+
+      // place onto sheets
+      const boxFor=(sideSlotIndex)=>{
+        // 0 = left half, 1 = right half
+        if(sideSlotIndex===0) return {x0:marginPt, x1:half-gutterPt, y0:marginPt, y1:sheetH-marginPt};
+        return {x0:half+gutterPt, x1:sheetW-marginPt, y0:marginPt, y1:sheetH-marginPt};
+      };
+      const drawInto=(pg, slot, box)=>{
+        if(slot===-1||slot==null) return;
+        const e=embeds[slot]; if(!e) return;
+        const bw=box.x1-box.x0, bh=box.y1-box.y0;
+        const s=Math.min(bw/e.w, bh/e.h);
+        const w=e.w*s, h=e.h*s;
+        const x=box.x0+(bw-w)/2, y=box.y0+(bh-h)/2;
+        pg.drawImage(e.img,{x,y,width:w,height:h});
+      };
+
+      const { rgb } = PDFLib;
+      for(let s=0;s<plan.sides.length;s++){
+        const side=plan.sides[s];
+        const pg=out.addPage([sheetW,sheetH]);
+        drawInto(pg, side.slots[0], boxFor(0));
+        drawInto(pg, side.slots[1], boxFor(1));
+        if(S.foldguide){
+          pg.drawLine({start:{x:half,y:sheetH-marginPt*0.4},end:{x:half,y:marginPt*0.4},thickness:0.5,color:rgb(0.72,0.66,0.52),dashArray:[3,3],opacity:0.6});
+        }
+        setP(0.8 + (s+1)/plan.sides.length*0.2, "Imposing sheet "+Math.ceil((s+1)/2));
+      }
+
+      setP(1,"Saving…");
+      const bytes=await out.save();
+      const blob=new Blob([bytes],{type:"application/pdf"});
+      const url=URL.createObjectURL(blob);
+      const a=document.createElement("a");
+      const base=S.name.replace(/\.pdf$/i,"");
+      a.href=url; a.download=base+" — booklet.pdf"; a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),4000);
+      txt.textContent="Downloaded ✓  ·  build again";
+    }catch(err){
+      console.error(err);
+      txt.textContent="Something went wrong — try a lower sharpness";
+    }finally{
+      setTimeout(()=>{ $("#buildbar").style.width="0%"; },600);
+      $("#build").disabled=false; S.building=false;
+    }
+  }
+})();
+</script>
+</body>
+</html>
